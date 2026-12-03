@@ -1,94 +1,91 @@
 # SLAMS — Smart Lecture Attendance Management System
 
-A modern, full-stack attendance platform for universities. Lecturers run live,
-QR-code attendance sessions; students sign in from any phone; administrators
-manage people, courses, and reports. Attendance percentages are computed
-automatically and exportable to **PDF** and **Excel**.
+A modern, full-stack **Next.js** attendance platform for universities. Lecturers
+run live, QR-code attendance sessions; students sign in from any phone;
+administrators manage people, courses, schedules, examinations, and reports.
+Attendance percentages are computed automatically and exportable to **PDF** and
+**Excel**.
 
-**Architecture:** a static React SPA hosted on **Vercel**, talking to a
-**Cloudflare Worker** API (JWT auth, server-side authorization) backed by
-**Cloudflare D1** (SQLite). No server-rendered frontend, no other cloud
-provider.
+**Architecture:** a unified full-stack **Next.js 16 (App Router)** application
+with Server Components, Next.js Route Handlers (`/api/*`), request proxy
+protection (`src/proxy.ts`), HttpOnly JWT session cookies, and **SQLite /
+LibSQL** (`@libsql/client`) — running zero-config against local SQLite in
+development and Turso / LibSQL in serverless production (e.g., **Vercel**).
 
 ---
 
 ## Features
 
-- **Role-based dashboards** — Admin, Lecturer, and Student experiences.
-- **Live QR / one-time code sessions** — a unique, expiring 6-digit code per lecture.
+- **Role-based dashboards** — Admin, Lecturer, and Student experiences guarded by Next.js request proxy + server-side session verification.
+- **Live QR / one-time code sessions** — a unique, expiring 6-digit code per lecture with optional rotation.
 - **QR scanning** — students scan with their camera (or type the code) on any device.
 - **GPS verification** — optional geo-fence so sign-ins only count inside the venue.
 - **Duplicate prevention** — enforced at the data layer (one record per student per session).
-- **Automatic percentages** — `attended ÷ sessions held × 100`, recomputed on demand.
+- **Automatic percentages** — opportunity-weighted attendance (`Σ attended ÷ Σ expected × 100`), recomputed on demand.
 - **Analytics** — weekly attendance chart, per-student breakdowns, at-risk flags.
-- **PDF & Excel reports** — generated entirely client-side, ready to email/print.
+- **PDF & Excel reports** — generated client-side from canonical server-computed datasets.
 - **Institution reporting layer** — faculties → departments → courses, an academic
   session/semester model, and an **All-Courses table** whose 12 columns (roster,
   lectures held, average lectures attended, attendance %, present/absent/late)
   are computed server-side from real attendance records.
-- **Attendance register** — `/admin/attendance`: every lecture that ran,
-  institution-wide, filterable by session, semester, faculty, department, course,
-  lecturer, date range and attendance status.
-- **Exports that match the screen** — one server-built dataset feeds the table,
-  the Excel workbook, the print preview and the PDF, so a filtered view and its
-  export can never disagree. Export one course, several (row selection), or all.
-- **Attendance integrity** — closing a lecture materialises the absences, so the
-  counts always reconcile with the roster; corrections require a reason, are
-  attributed in an **audit trail**, and notify the affected student.
-- **Notifications** — a bell with an unread badge and a full inbox for
-  corrections, withdrawals and finished exports.
-- **Examinations & results** — assessments per course with their own maximum
-  score, a mark-entry grid over the roster, publishing to students, and a
-  Results view that puts attendance and performance side by side: correlation,
-  the students under the attendance threshold, and the scripts still unmarked.
-- **Bulk CSV import** — students, staff, enrolments and marks, validated line by
-  line before anything is written; duplicates are skipped (so a re-run is safe),
-  a bad row aborts the file, and the whole import lands as one transaction.
-- **Capability grants** — lecturers are limited to their own courses; an
-  administrator can grant department, faculty or institution reporting, mark
-  publishing, people imports and audit-trail access, and promote other
-  administrators. Reading scope is applied server-side after the filters, so a
-  hand-written request cannot widen it.
-- **Secure auth** — PBKDF2 password hashing + signed JWT session tokens
-  (server-side role, ownership and capability checks on every route).
+- **Attendance register & Timetable** — `/admin/attendance` (institution-wide
+  lecture ledger) and `/admin/timetable` (weekly schedule grid with automatic
+  room & lecturer clash detection).
+- **Attendance integrity** — closing a lecture materialises absences so counts
+  reconcile with the roster; corrections require a reason, are attributed in an
+  **audit trail**, and notify the affected student.
+- **Notifications** — unread badge and full inbox for corrections, withdrawals,
+  and finished exports.
+- **Examinations & results** — assessments per course, mark-entry grid over the
+  roster, publishing to students, and an attendance-vs-performance Results view.
+- **Bulk CSV import** — students, staff, enrolments, and marks validated line by
+  line and applied in one all-or-nothing transaction.
+- **Capability grants** — per-person capability grants (`reports.department`,
+  `reports.faculty`, `reports.institution`, `exams.publish`, `users.import`,
+  `audit.read`) enforced server-side.
+- **Secure auth** — PBKDF2 password hashing + signed `HttpOnly` JWT session
+  cookies (with Bearer token compatibility for programmatic API clients) and
+  server-side `auth_version` session revocation.
 
 ## Tech stack
 
-| Layer    | Choice                                                                |
-| -------- | --------------------------------------------------------------------- |
-| Frontend | Vite + React 19 SPA, TanStack Router (file-based) + TanStack Query    |
-| UI       | Tailwind CSS v4 + shadcn/ui primitives + Radix                        |
-| Charts   | Recharts                                                              |
-| QR       | `qrcode` (generate) + `html5-qrcode` (scan)                           |
-| Auth     | `jose` (JWT) + Web Crypto PBKDF2                                      |
-| Reports  | `jspdf` + `jspdf-autotable` + `xlsx`                                  |
-| API      | **Cloudflare Worker** (TypeScript, zod validation, rate limits, CORS) |
-| Database | **Cloudflare D1** (SQLite) — migrations in `migrations/`              |
-| Hosting  | Frontend on **Vercel**, API on **Cloudflare Workers**                 |
+| Layer    | Choice                                                                   |
+| -------- | ------------------------------------------------------------------------ |
+| App      | **Next.js 16** (App Router, Server Components, Route Handlers, Proxy)    |
+| UI       | React 19, Tailwind CSS v4 (`@tailwindcss/postcss`), shadcn/ui + Radix    |
+| Data     | TanStack Query v5                                                        |
+| Charts   | Recharts                                                                 |
+| QR       | `qrcode` (generate) + `html5-qrcode` (scan)                              |
+| Auth     | `jose` (HS256 JWT in `HttpOnly` cookie) + Web Crypto PBKDF2              |
+| Reports  | `jspdf` + `jspdf-autotable` + `xlsx`                                     |
+| Database | **SQLite / LibSQL** (`@libsql/client`, Turso-compatible) + `migrations/` |
+| Hosting  | **Vercel** (single full-stack Next.js deployment + Cron housekeeping)    |
 
 ## Project structure
 
 ```
-src/                 React SPA (deployed to Vercel)
-  routes/            File-based routes: /, /login, /admin/*, /lecturer/*, /student/*, /settings
-  lib/api.ts         Typed fetch client for the Worker API (token from localStorage)
-  lib/queries.ts     TanStack Query options
-  lib/exporters.ts   PDF / Excel report generation (client-side)
-  components/        UI primitives, AppShell, loaders, toasts, …
-worker/              Cloudflare Worker API (deployed via wrangler)
-  src/index.ts       Fetch router: CORS, security headers, rate limits, auth, routes
-  src/db.ts          D1 repository (all SQL lives here)
-  src/auth.ts        PBKDF2 hashing + JWT sign/verify
-  tests/             Vitest suites (auth, repo against real SQLite, full handler)
-migrations/          D1 migrations (schema evolution — never destructive)
-vercel.json          Vercel SPA config (rewrites + security headers)
-wrangler.toml        Worker + D1 binding config
+src/
+  app/                      Next.js App Router pages, layouts, sitemap & API
+    api/[[...route]]/       Catch-all Node.js Route Handler serving /api/*
+    admin/                  Admin layout + 20 management, timetable & report pages
+    lecturer/               Lecturer layout + courses & live QR session pages
+    student/                Student layout + dashboard, QR sign-in & history pages
+    login/                  Server-checked sign-in page
+    settings/               Shared profile & password settings
+    print/                  Clean A4 print / PDF preview
+  proxy.ts                  Next.js 16 request proxy guarding protected routes
+  server/                   Backend domain, auth, rate-limit, LibSQL & SQLite repo
+  components/               UI primitives, AppShell, CommandPalette, charts, …
+  lib/                      Typed API client, Query options, exporters, timetable
+shared/                     Isomorphic attendance & academic rules
+migrations/                 SQLite / LibSQL schema migrations (0001–0013)
+tests/                      Vitest server, repository, auth & proxy test suites
 ```
 
 ## Demo accounts
 
-The database auto-seeds demo data on first use (locally or after migrations).
-Sign in with:
+The database auto-migrates and auto-seeds demo data on first request in local
+development (`.data/slams.db`). Sign in with:
 
 | Role     | Email                | Password      |
 | -------- | -------------------- | ------------- |
@@ -96,67 +93,44 @@ Sign in with:
 | Lecturer | `lecturer@slams.edu` | `password123` |
 | Student  | `student@slams.edu`  | `password123` |
 
-> The admin can register additional students/lecturers, create departments &
-> courses, assign lecturers, and enroll students. Demo accounts can be disabled
-> under **Admin → Settings**.
+> Demo accounts can be customized or disabled under **Admin → Settings**.
 
 ## Local development
 
-No Cloudflare account needed — `wrangler dev` emulates D1 locally
-(SQLite file under `.wrangler/`).
+Zero external services are required — SLAMS automatically creates and migrates a
+local SQLite database at `.data/slams.db` on startup:
 
 ```bash
 npm install
 
-# apply the schema to the local D1 database
-npm run db:migrate:local
+# optional: copy .env.example to .env.local to customize secrets or DB path
+cp .env.example .env.local
 
-# run both dev servers (Vite SPA :5173 + Worker API :8787)
-npm run dev:all
+# optional: explicitly apply migrations before starting
+npm run db:migrate
+
+# start the full-stack Next.js dev server on http://localhost:3000
+npm run dev
 ```
 
-- SPA: <http://localhost:5173>
-- API: <http://localhost:8787/api/health>
+- App: <http://localhost:3000>
+- Health check: <http://localhost:3000/api/health>
 
-In local dev the SPA calls same-origin `/api` and Vite proxies it to the
-Worker automatically — no `VITE_API_URL` needed (see `.env.example` for
-production, where it must point at the Worker's public URL). For a
-locally-signed dev JWT, copy `.dev.vars.example` to `.dev.vars` (see its
-comments).
-
-### Tests
+### Tests & verification
 
 ```bash
-npm test             # 233 tests: API client, worker auth, repo against real SQLite,
-                     # and full HTTP-handler suites (imports, exams, access, reports)
-npm run typecheck    # tsc --noEmit (frontend + worker)
-npm run lint         # eslint + prettier
+npm test             # 238 Vitest unit + integration tests against real SQLite/LibSQL
+npm run typecheck    # next typegen && tsc --noEmit
+npm run lint         # ESLint 9 + Prettier
+npm run build        # Production Next.js App Router build
 ```
-
-The API suites are the specification of record for the rules that matter: the
-weighted attendance maths, all-or-nothing imports, the barred-from-exam policy,
-scope enforcement (a grant can only widen reading, never writing) and the
-last-administrator invariant. CI runs lint + typecheck + tests + build on every
-push and pull request.
 
 ## Documentation
 
-- **[docs/ADMIN-GUIDE.md](./docs/ADMIN-GUIDE.md)** — how an institution actually
-  runs SLAMS: setup, CSV imports, running lectures, marks and publishing,
-  capability grants, exports, semester snapshots, backups.
-- **[DEPLOY.md](./DEPLOY.md)** — deployment, secrets, D1 migrations, the
-  backup/restore runbook (Time Travel) and the restore drill.
-- **[docs/UPGRADE-PLAN.md](./docs/UPGRADE-PLAN.md)** — the build plan this
-  version was delivered against, with a delivery-status table and traceability to
-  the requirements document.
-- **[docs/GAP-ANALYSIS.md](./docs/GAP-ANALYSIS.md)** — the original audit of the
-  codebase against the requirements.
-
-## Deploying
-
-See **[DEPLOY.md](./DEPLOY.md)** for the full step-by-step guide:
-D1 migrations, Worker secrets, `wrangler deploy`, and the Vercel project
-setup (including the `VITE_API_URL` and CORS origin settings).
+- **[docs/ADMIN-GUIDE.md](./docs/ADMIN-GUIDE.md)** — running SLAMS in an institution: setup, CSV imports, live lectures, marks & publishing, capability grants, exports, and semester snapshots.
+- **[DEPLOY.md](./DEPLOY.md)** — deploying full-stack Next.js to Vercel with Turso / LibSQL, secrets, migrations, and cron housekeeping.
+- **[docs/UPGRADE-PLAN.md](./docs/UPGRADE-PLAN.md)** — delivery traceability against the institutional requirements.
+- **[docs/GAP-ANALYSIS.md](./docs/GAP-ANALYSIS.md)** — original requirements audit.
 
 ## License
 

@@ -1,3 +1,5 @@
+"use client";
+
 import { useMemo } from "react";
 import { Filter, RotateCcw, Search, X } from "lucide-react";
 

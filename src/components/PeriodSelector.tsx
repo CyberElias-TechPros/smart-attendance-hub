@@ -1,3 +1,5 @@
+"use client";
+
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CalendarRange, Check, ChevronDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";

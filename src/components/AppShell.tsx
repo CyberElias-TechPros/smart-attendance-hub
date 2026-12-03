@@ -1,6 +1,38 @@
-import { Link, useRouterState, useRouter, useNavigate } from "@tanstack/react-router";
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { auth, clearToken } from "@/lib/api";
-import { Bell, ChevronDown, GraduationCap, LogOut, Menu, Search, Settings, X } from "lucide-react";
+import type { User } from "@/lib/types";
+import {
+  Bell,
+  BookOpen,
+  Building2,
+  CalendarCheck,
+  CalendarClock,
+  ChevronDown,
+  CirclePlus,
+  ClipboardList,
+  FileBarChart,
+  GraduationCap,
+  History,
+  Landmark,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  PlayCircle,
+  QrCode,
+  ScrollText,
+  Search,
+  Settings,
+  Settings2,
+  ShieldCheck,
+  Tags,
+  Trophy,
+  Upload,
+  Users,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -9,7 +41,7 @@ import { Avatar } from "./Avatar";
 import { AnimatedNumber } from "./AnimatedNumber";
 import { CommandPalette, PaletteTrigger, type PaletteNavItem } from "./CommandPalette";
 import { PeriodSelector } from "./PeriodSelector";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationSummaryQO } from "@/lib/queries";
 import { useSiteSettings } from "@/lib/useSiteSettings";
 import {
@@ -35,6 +67,49 @@ export interface NavItem {
   exact?: boolean;
 }
 
+export const ADMIN_NAV: NavItem[] = [
+  { to: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { to: "/admin/students", label: "Students", icon: GraduationCap },
+  { to: "/admin/lecturers", label: "Lecturers / Staff", icon: Users },
+  { to: "/admin/departments", label: "Departments", icon: Building2 },
+  { to: "/admin/faculties", label: "Faculties", icon: Landmark },
+  {
+    to: "/admin/courses",
+    label: "Courses",
+    icon: BookOpen,
+    children: [
+      { to: "/admin/courses", label: "All Courses", icon: ScrollText, exact: true },
+      { to: "/admin/courses/manage", label: "Add Course", icon: CirclePlus },
+      { to: "/admin/courses/categories", label: "Course Categories", icon: Tags },
+    ],
+  },
+  { to: "/admin/timetable", label: "Timetable", icon: CalendarClock },
+  { to: "/admin/attendance", label: "Attendance", icon: CalendarCheck },
+  { to: "/admin/examinations", label: "Examinations", icon: ClipboardList },
+  { to: "/admin/results", label: "Results", icon: Trophy },
+  { to: "/admin/notifications", label: "Notifications", icon: Bell },
+  { to: "/admin/reports", label: "Reports", icon: FileBarChart },
+  { to: "/admin/imports", label: "Imports", icon: Upload },
+  { to: "/admin/access", label: "Access & roles", icon: ShieldCheck },
+  { to: "/admin/audit", label: "Audit trail", icon: History },
+  { to: "/admin/settings", label: "Branding", icon: Settings2 },
+  { to: "/settings", label: "Settings", icon: Settings },
+];
+
+export const LECTURER_NAV: NavItem[] = [
+  { to: "/lecturer", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { to: "/lecturer/courses", label: "My Courses", icon: BookOpen },
+  { to: "/lecturer/sessions", label: "Sessions", icon: PlayCircle },
+  { to: "/settings", label: "Settings", icon: Settings },
+];
+
+export const STUDENT_NAV: NavItem[] = [
+  { to: "/student", label: "My Courses", icon: LayoutDashboard, exact: true },
+  { to: "/student/attend", label: "Sign In", icon: QrCode },
+  { to: "/student/history", label: "History", icon: History },
+  { to: "/settings", label: "Settings", icon: Settings },
+];
+
 /** Flatten groups for the command palette and for "which section am I in?". */
 function flattenNav(nav: NavItem[]): NavItem[] {
   return nav.flatMap((n) => (n.children?.length ? [n, ...flattenNav(n.children)] : [n]));
@@ -55,6 +130,36 @@ function readExpanded(): Record<string, boolean> {
   }
 }
 
+export function AdminShell({ user, children }: { user: User; children: ReactNode }) {
+  return (
+    <AppShell role="Administrator" userName={user.name} nav={ADMIN_NAV}>
+      {children}
+    </AppShell>
+  );
+}
+
+export function LecturerShell({ user, children }: { user: User; children: ReactNode }) {
+  return (
+    <AppShell role="Lecturer" userName={user.name} nav={LECTURER_NAV}>
+      {children}
+    </AppShell>
+  );
+}
+
+export function StudentShell({ user, children }: { user: User; children: ReactNode }) {
+  return (
+    <AppShell role="Student" userName={user.name} nav={STUDENT_NAV}>
+      {children}
+    </AppShell>
+  );
+}
+
+export function RoleShell({ user, children }: { user: User; children: ReactNode }) {
+  if (user.role === "admin") return <AdminShell user={user}>{children}</AdminShell>;
+  if (user.role === "lecturer") return <LecturerShell user={user}>{children}</LecturerShell>;
+  return <StudentShell user={user}>{children}</StudentShell>;
+}
+
 export function AppShell({
   role,
   userName,
@@ -68,10 +173,10 @@ export function AppShell({
 }) {
   const [open, setOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [expanded, setExpanded] = useState<Record<string, boolean>>(() => readExpanded());
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const pathname = usePathname() ?? "/";
   const router = useRouter();
-  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { data: settings } = useSiteSettings();
 
   const isAdmin = role.toLowerCase().startsWith("admin");
@@ -79,6 +184,10 @@ export function AppShell({
   // Unread badge: a polled COUNT, not a socket per tab (see notificationSummaryQO).
   const { data: unreadData } = useQuery({ ...notificationSummaryQO, enabled: isAdmin });
   const unread = unreadData?.unread ?? 0;
+
+  useEffect(() => {
+    setExpanded((prev) => ({ ...readExpanded(), ...prev }));
+  }, []);
 
   // A group is open if the user opened it, or if the current route lives inside
   // it — so a deep link (or the palette) leaves the sidebar in a sensible state.
@@ -123,17 +232,16 @@ export function AppShell({
   );
 
   const handleLogout = async () => {
-    // Server call is best-effort (stateless tokens); the client drops its token
-    // regardless so the UI signs out immediately.
     try {
       await auth.logout();
     } catch {
       /* ignore network failures on logout */
     }
     clearToken();
-    router.invalidate();
+    queryClient.clear();
     toast.success("Signed out");
-    navigate({ to: "/login", replace: true });
+    router.replace("/login");
+    router.refresh();
   };
 
   const renderLink = (n: NavItem, depth = 0) => {
@@ -141,7 +249,7 @@ export function AppShell({
     return (
       <Link
         key={n.to}
-        to={n.to}
+        href={n.to}
         onClick={() => setOpen(false)}
         aria-current={active ? "page" : undefined}
         className={cn(
@@ -170,7 +278,7 @@ export function AppShell({
           {/* The label navigates to the group's landing page — the brief's
               "clicking Courses opens All Courses" behaviour. */}
           <Link
-            to={n.to}
+            href={n.to}
             onClick={() => setOpen(false)}
             aria-current={active ? "page" : undefined}
             className={cn(
@@ -210,7 +318,7 @@ export function AppShell({
     <div className="min-h-screen bg-background">
       {/* Mobile top bar */}
       <div className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-border/60 bg-background/80 px-4 backdrop-blur lg:hidden">
-        <Link to="/" className="flex items-center gap-2">
+        <Link href="/" className="flex items-center gap-2">
           <div className="grid h-7 w-7 place-items-center rounded-md bg-primary text-primary-foreground">
             <GraduationCap className="h-4 w-4" />
           </div>
@@ -304,7 +412,7 @@ export function AppShell({
               </button>
               <PeriodSelector canEdit={isAdmin} />
               <Link
-                to={isAdmin ? "/admin/notifications" : "/settings"}
+                href={isAdmin ? "/admin/notifications" : "/settings"}
                 className="relative grid h-9 w-9 place-items-center rounded-lg border border-border/70 bg-card/60 text-muted-foreground transition hover:text-foreground"
                 aria-label={
                   unread > 0 ? `Notifications, ${unread} unread` : "Notifications, nothing unread"
@@ -337,7 +445,7 @@ export function AppShell({
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem asChild>
-                    <Link to="/settings" className="flex items-center gap-2">
+                    <Link href="/settings" className="flex items-center gap-2">
                       <Settings className="h-4 w-4" /> Account settings
                     </Link>
                   </DropdownMenuItem>
@@ -403,9 +511,6 @@ export function StatCard({
   icon?: React.ComponentType<{ className?: string }>;
   trend?: string;
   trendTone?: "up" | "down" | "flat";
-  /** Plain-language explanation of the figure, shown on hover. Always present
-   *  for computed numbers: an administrator should be able to see exactly what
-   *  a percentage means without reading the code (brief §3). */
   formula?: string;
   footer?: ReactNode;
 }) {

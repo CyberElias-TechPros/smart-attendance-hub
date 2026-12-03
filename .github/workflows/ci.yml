@@ -22,7 +22,7 @@ jobs:
         run: npm run lint
       - name: Typecheck
         run: npm run typecheck
-      - name: Test (API client + worker API + repo integration)
+      - name: Test (Next.js server, API client, and SQLite/LibSQL integration)
         run: npm test
-      - name: Build (frontend)
+      - name: Build (Next.js App Router)
         run: npm run build

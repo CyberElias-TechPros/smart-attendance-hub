@@ -1,3 +1,5 @@
+"use client";
+
 // Recurring-session scheduling panel for the lecturer course view.
 // Creates/list/toggles/deletes schedules; the Worker materializes each leg on
 // its cron tick (or lazily), so a lecturer sets the week up once and lectures

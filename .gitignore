@@ -7,18 +7,22 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
+# Dependencies & Next.js build output
 node_modules
+.next
+out
 dist
-dist-ssr
-.output
-.vinxi
-.tanstack/**
-.nitro
-*.local
+build
+next-env.d.ts
+*.tsbuildinfo
 
-# Wrangler / Cloudflare
-.wrangler/
-.dev.vars
+# Local SQLite database
+.data/
+
+# Environment variables
+.env
+.env*.local
+!.env.example
 
 # Editor directories and files
 .vscode/*
