@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "@tanstack/react-router";
+"use client";
+
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Home, LogOut, Search } from "lucide-react";
 import {
   CommandDialog,
@@ -34,7 +36,7 @@ export function CommandPalette({
   nav: PaletteNavItem[];
   onLogout: () => void;
 }) {
-  const navigate = useNavigate();
+  const router = useRouter();
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -49,7 +51,7 @@ export function CommandPalette({
 
   const go = (to: string) => {
     onOpenChange(false);
-    navigate({ to });
+    router.push(to);
   };
 
   return (

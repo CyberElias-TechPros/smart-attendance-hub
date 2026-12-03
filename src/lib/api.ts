@@ -1,13 +1,9 @@
-// SLAMS API client (browser side of the Vercel SPA).
+// SLAMS API client (browser side of the Next.js full-stack application).
 //
-// The backend is the Cloudflare Workers API. API base URL resolution:
-//   - `VITE_API_URL` env var wins (set it on Vercel to the Worker's public
-//     URL, e.g. https://slams-api.<subdomain>.workers.dev).
-//   - Otherwise same-origin (""), which is correct in local dev: the Vite
-//     dev server proxies `/api` to the Worker at http://127.0.0.1:8787, so
-//     the browser never needs cross-origin access (see vite.config.ts).
-// The session token is a short-lived JWT kept in localStorage and sent as an
-// Authorization header — works same-origin and cross-origin alike.
+// In Next.js, API routes are served same-origin under `/api/*` and authenticated
+// via an HttpOnly SameSite=Lax `slams_session` cookie set on `/api/auth/login`
+// (and refreshed automatically on `/api/auth/refresh`). Optional cross-origin
+// override via `NEXT_PUBLIC_API_URL` is also supported.
 
 import type {
   AcademicPeriod,
@@ -50,32 +46,26 @@ import type {
   User,
 } from "./types";
 
-// Strip any trailing slash; empty string means "same origin" (dev proxy or
-// same-host deployment).
-export const API_URL: string = (import.meta.env.VITE_API_URL ?? "").replace(/\/+$/, "");
+// Strip any trailing slash; empty string means same-origin Next.js `/api/*`.
+export const API_URL: string = (process.env.NEXT_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 
-const TOKEN_KEY = "slams.token";
 const TOKEN_EXPIRES_KEY = "slams.token.expiresAt";
 
 export function getToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
+  return null;
 }
-export function setToken(token: string, expiresInSeconds?: number): void {
+export function setToken(_token: string, expiresInSeconds?: number): void {
   try {
-    localStorage.setItem(TOKEN_KEY, token);
-    if (expiresInSeconds) {
+    if (expiresInSeconds && typeof localStorage !== "undefined") {
       localStorage.setItem(TOKEN_EXPIRES_KEY, String(Date.now() + expiresInSeconds * 1000));
     }
   } catch {
-    /* private mode — session won't persist, still works in-memory */
+    /* private mode / SSR — HttpOnly cookie still works */
   }
 }
 export function getTokenExpiresAt(): number | null {
   try {
+    if (typeof localStorage === "undefined") return null;
     const v = localStorage.getItem(TOKEN_EXPIRES_KEY);
     return v ? Number(v) : null;
   } catch {
@@ -84,8 +74,10 @@ export function getTokenExpiresAt(): number | null {
 }
 export function clearToken(): void {
   try {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(TOKEN_EXPIRES_KEY);
+    if (typeof localStorage !== "undefined") {
+      localStorage.removeItem("slams.token");
+      localStorage.removeItem(TOKEN_EXPIRES_KEY);
+    }
   } catch {
     /* ignore */
   }
@@ -123,14 +115,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
   const headers: Record<string, string> = {};
   if (options.body !== undefined) headers["content-type"] = "application/json";
-  const token = getToken();
-  if (token) headers["authorization"] = `Bearer ${token}`;
 
   let res: Response;
   try {
     res = await fetch(`${API_URL}${path}`, {
       method: options.method ?? (options.body !== undefined ? "POST" : "GET"),
       headers,
+      credentials: API_URL ? "include" : "same-origin",
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
   } catch {
@@ -192,16 +183,14 @@ export function reportQuery(filters: ReportFilters = {}): string {
  *  handles auth normally. */
 async function tryRefresh(): Promise<void> {
   try {
-    const token = getToken();
     const expiresAt = getTokenExpiresAt();
-    if (!token || !expiresAt) return;
-    // Refresh in the last 25% of the token's life (or when already "expired"
-    // by our tracked clock but still accepted by jose's grace-less check).
+    if (!expiresAt) return;
+    // Refresh in the last 25% of the cookie's life.
     if (Date.now() < expiresAt - 0.25 * (7 * 24 * 60 * 60 * 1000)) return;
 
     const res = await fetch(`${API_URL}/api/auth/refresh`, {
       method: "POST",
-      headers: { authorization: `Bearer ${token}` },
+      credentials: API_URL ? "include" : "same-origin",
     });
     if (res.ok) {
       const body = (await res.json()) as { token: string; expiresInSeconds?: number };
@@ -664,9 +653,8 @@ export const access = {
  * blob. Failure is thrown rather than swallowed: the user asked for a file.
  */
 export async function downloadImportTemplate(kind: ImportKind): Promise<void> {
-  const token = getToken();
   const res = await fetch(`${API_URL}/api/import/template?kind=${encodeURIComponent(kind)}`, {
-    headers: token ? { authorization: `Bearer ${token}` } : {},
+    credentials: API_URL ? "include" : "same-origin",
   });
   if (!res.ok) {
     throw new ApiError(res.status, "error", "The template could not be downloaded");

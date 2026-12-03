@@ -1,12 +1,6 @@
-// TanStack Query options shared across routes.
-//
-// Route `beforeLoad` functions call `queryClient.ensureQueryData(qo)` to
-// preload data before the page renders (the SPA equivalent of the old
-// TanStack Start `loader`s), and page components then use
-// `useSuspenseQuery` for the same data.
+// TanStack Query options shared across Next.js pages and components.
 
-import { keepPreviousData, queryOptions, type QueryClient } from "@tanstack/react-query";
-import { redirect } from "@tanstack/react-router";
+import { keepPreviousData, queryOptions } from "@tanstack/react-query";
 
 import {
   academics,
@@ -25,7 +19,7 @@ import {
   student,
   users,
 } from "./api";
-import type { ReportFilters, Role, User } from "./types";
+import type { ReportFilters, Role } from "./types";
 
 export const meQO = queryOptions({
   queryKey: ["me"],
@@ -223,28 +217,8 @@ export const usersQO = (role?: Role) =>
     queryFn: () => users.list(role),
   });
 
-// ─── Guards ─────────────────────────────────────────────────────────────────
+// ─── Helpers ────────────────────────────────────────────────────────────────
 
 export function roleHome(role: Role): string {
   return role === "admin" ? "/admin" : role === "lecturer" ? "/lecturer" : "/student";
-}
-
-/** Load the current user (fresh from the API) and redirect if absent. */
-export async function loadCurrentUser(context: { queryClient: QueryClient }): Promise<User | null> {
-  try {
-    return await context.queryClient.ensureQueryData(meQO);
-  } catch {
-    return null;
-  }
-}
-
-/** beforeLoad guard: requires the given role, otherwise redirects. */
-export async function requireRole(
-  context: { queryClient: QueryClient },
-  role: Role,
-): Promise<User> {
-  const user = await loadCurrentUser(context);
-  if (!user) throw redirect({ to: "/login" });
-  if (user.role !== role) throw redirect({ to: roleHome(user.role) });
-  return user;
 }
